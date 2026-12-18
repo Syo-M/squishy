@@ -9,15 +9,16 @@ import { WaxModel, WaxPainter, WaxParticles } from "./fracture.js";
 import { MatterModel, MatterPainter } from "./matter.js";
 import { SecretEngine, SECRET_DEFS } from "./secrets.js";
 import { SecretVisual } from "./effects.js";
+import { HapticFeedback, pointerPressure, touchForce } from "./feedback.js";
 import { Mesh, meshPoint } from "./physics.js";
 import { EdamameModel, EdamamePainter } from "./edamame.js";
 import { CrispCoating } from "./crispy.js";
 
 class Squishy {
   constructor(host){
-    this.host=host;this.dead=false;this.mesh=new Mesh();this.audio=new SquishyAudio();
+    this.host=host;this.dead=false;this.mesh=new Mesh();this.audio=new SquishyAudio(state=>this.audioState(state));
     this.abort=new AbortController();this.images=new Map();this.waxStates=new Map();this.waxModel=null;this.waxPainter=null;this.waxClock=0;this.matterStates=new Map();this.beanStates=new Map();this.beans=null;this.beanPainter=null;this.crispy=null;this.matter=null;this.matterPainter=null;this.textureClock=0;this.holdSound=0;this.secretAllowed=true;this.motionGravity={x:0,y:1};this.visible=true;this.raf=0;this.lastTime=0;this.token=0;
-    this.vibration=typeof navigator.vibrate==='function';this.vibrateEnabled=this.vibration;
+    this.haptics=new HapticFeedback(navigator);this.vibration=this.haptics.supported;this.vibrateEnabled=this.vibration;
     this.root=host.shadowRoot||host.attachShadow({mode:'open'});
     this.root.innerHTML='<link rel="stylesheet" href="'+CSS_URL+'">'+markup();
     this.shell=this.root.querySelector('.sq-shell');
@@ -28,10 +29,10 @@ class Squishy {
     this.recenterBtn=this.root.querySelector('.sq-recenter');this.tiltText=this.root.querySelector('.sq-tilt-status');
     this.waxPanel=this.root.querySelector('.sq-wax-panel');this.waxReset=this.root.querySelector('.sq-wax-reset');
     this.particles=new WaxParticles(this.root.querySelector('.sq-particles'));
-    this.secretVisual=new SecretVisual(this.root.querySelector('.sq-secret-art'));
+    this.secretVisual=new SecretVisual();
     let storage=null;try{storage=window.localStorage;}catch{}
     this.secrets=new SecretEngine({storage});this.updateCollection();
-    this.secretToast=this.root.querySelector('.sq-secret-toast');
+    this.feedbackStatus=this.root.querySelector('.sq-feedback-status');
     this.sensor=new TiltInput((type,x,y)=>{
       if(!canTilt(this.p)||!this.ready)return;
       if(isJelly(this.p)){if(type==='tilt')this.mesh.jelly.setTilt(x,y);else this.mesh.jelly.setAcceleration(x,y);}
@@ -42,7 +43,8 @@ class Squishy {
     this.bind();
     if(!this.vibration){
       this.vibrateBtn.disabled=true;this.vibrateBtn.setAttribute('aria-pressed','false');this.vibrateBtn.setAttribute('aria-label','この端末は振動に対応していません');
-      this.vibrateBtn.title='この端末は振動に対応していません';this.vibrateBtn.innerHTML=svg('noVibration');
+      this.vibrateBtn.title='このブラウザは端末の振動APIに非対応です';this.vibrateBtn.innerHTML=svg('noVibration');
+      this.showFeedback('このブラウザでは端末の振動は利用できません。');
     }
     try{this.renderer=new GLRenderer(this.canvas);}
     catch{
@@ -97,19 +99,24 @@ class Squishy {
       this.audio.enabled=!this.audio.enabled;if(!this.audio.enabled)this.audio.stopSecretSound();this.soundBtn.setAttribute('aria-pressed',String(this.audio.enabled));
       this.soundBtn.setAttribute('aria-label',this.audio.enabled?'効果音をオフにする':'効果音をオンにする');
       this.soundBtn.innerHTML=svg(this.audio.enabled?'sound':'mute');
-      if(this.audio.enabled)this.audio.unlock();this.audio.setVolume(this.audio.volume);
+      if(this.audio.enabled){this.audio.unlock();if(this.ready)this.audio.play('tap',this.p,.45,0);}else this.audioState('running');this.audio.setVolume(this.audio.volume);
     });
     this.on(this.vibrateBtn,'click',()=>{
-      this.vibrateEnabled=!this.vibrateEnabled;this.vibrateBtn.setAttribute('aria-pressed',String(this.vibrateEnabled));
+      this.vibrateEnabled=!this.vibrateEnabled;this.haptics.enabled=this.vibrateEnabled;this.vibrateBtn.setAttribute('aria-pressed',String(this.vibrateEnabled));
       this.vibrateBtn.setAttribute('aria-label',this.vibrateEnabled?'振動をオフにする':'振動をオンにする');
       this.vibrateBtn.innerHTML=svg(this.vibrateEnabled?'vibration':'noVibration');
-      if(this.vibrateEnabled)this.haptic(18);
+      if(this.vibrateEnabled)this.haptics.pulse(85,{force:true});else this.haptics.stop();
     });
   }
   bindCanvas(){
     this.on(this.canvas,'pointerdown',e=>this.down(e));
     this.on(this.canvas,'pointermove',e=>this.move(e));
     this.on(this.canvas,'pointerup',e=>this.up(e));
+    this.on(this.canvas,'touchstart',e=>this.readTouchForce(e),{passive:true});
+    this.on(this.canvas,'touchmove',e=>this.readTouchForce(e),{passive:true});
+    this.on(this.canvas,'touchforcechange',e=>this.readTouchForce(e),{passive:true});
+    this.on(this.canvas,'touchend',()=>this.audio.unlock(),{passive:true});
+    this.on(this.canvas,'click',()=>this.audio.unlock());
     this.on(this.canvas,'pointercancel',e=>this.up(e,true));
     this.on(this.canvas,'lostpointercapture',e=>this.up(e,true));
     this.on(this.canvas,'contextmenu',e=>e.preventDefault());
@@ -135,8 +142,8 @@ class Squishy {
     this.cssSize=s;
     const px=Math.round(w*dpr),py=Math.round(h*dpr);
     if(this.canvas.width!==px||this.canvas.height!==py){this.canvas.width=px;this.canvas.height=py;}
-    this.renderer.resize(px,py,s*dpr);this.particles.resize(px,py,s*dpr);this.secretVisual.resize(px,py,s*dpr);
-    if(this.ready){this.updateShadow();this.renderer.draw(this.mesh.pos,this.mesh.shade);}
+    this.renderer.resize(px,py,s*dpr);this.particles.resize(px,py,s*dpr);
+    if(this.ready){this.updateShadow();this.renderer.draw(this.secretVisual.positions(this.mesh.pos),this.mesh.shade);}
   }
   updateShadow(){
     const h=this.field.clientHeight,w=this.field.clientWidth;
@@ -202,9 +209,28 @@ class Squishy {
       this.start.textContent='画像を読み込めませんでした。別のスクイーズを選んでください。';
     }
   }
-  point(e){
+  showFeedback(message){
+    if(!this.feedbackStatus)return;
+    this.feedbackStatus.textContent=message||'';this.feedbackStatus.hidden=!message;
+  }
+  audioState(state){
+    this.audioProblem=state==='waiting'?'音が出ない場合はもう一度スクイーズに触れるか、効果音ボタンを押してください。':state==='unsupported'?'このブラウザでは効果音が利用できません。':'';
+    this.showFeedback(this.audioProblem||(!this.vibration?'このブラウザでは端末の振動は利用できません。':''));
+  }
+  rawPoint(e){
     const rect=this.canvas.getBoundingClientRect(),s=this.cssSize||1;
     return {x:(e.clientX-rect.left-rect.width/2)*2/s,y:(e.clientY-rect.top-rect.height/2)*2/s};
+  }
+  point(e){const p=this.rawPoint(e);return this.secretVisual.inverse(p.x,p.y);}
+  readTouchForce(e){
+    // Touch identifiers and PointerEvent identifiers are different. Match by
+    // nearest touch location once per event, preserving simultaneous contacts.
+    const candidates=[...this.mesh.contacts.values()].filter(c=>c.pointerType==='touch');
+    for(const touch of Array.from(e.changedTouches||[])){
+      const pt=this.rawPoint(touch);let best=null,dist=.20;
+      for(const c of candidates){const d=Math.hypot(c.screenX-pt.x,c.screenY-pt.y);if(d<dist){best=c;dist=d;}}
+      if(best){candidates.splice(candidates.indexOf(best),1);if(touchForce(best,touch.force))this.wake();}
+    }
   }
   hit(x,y){
     if(this.beans)return this.beans.slot(x,y)?{ax:x,ay:y}:null;
@@ -227,12 +253,13 @@ class Squishy {
     e.preventDefault();this.audio.unlock();
     if(!this.mesh.contacts.size){this.secrets.begin();this.gestureCancelled=false;this.beanGestureTouched=false;this.holdSound=0;}
     try{this.canvas.setPointerCapture(e.pointerId);}catch{}
-    const c=this.mesh.press(e.pointerId,x,y,e.pressure||.5,anchor.ax,anchor.ay);
+    const c=this.mesh.press(e.pointerId,x,y,pointerPressure(null,e),anchor.ax,anchor.ay);
+    const raw=this.rawPoint(e);c.screenX=raw.x;c.screenY=raw.y;c.pointerType=e.pointerType;
     c.lastX=x;c.lastY=y;c.lastSound=performance.now();
     c.lastWaxPoint={x:anchor.ax,y:anchor.ay};
     let broke=false,popped=false;
     if(this.beans){
-      c.beanTrace=this.beans.createTrace(x,y);
+      c.beanTrace=this.beans.createTrace(x,y);c.lastBeanTime=e.timeStamp;
       for(const ev of this.beans.traceTo(c.beanTrace,x,y)){this.beanFeedback(ev.node,ev.open);popped=true;}
       if(popped)this.beanGestureTouched=true;
     }
@@ -240,27 +267,34 @@ class Squishy {
       c.crispWait=.16;c.crispX=x;c.crispY=y;c.crispTime=performance.now();
       broke=this.applyCrisp(anchor.ax,anchor.ay,.7+c.pressure*.5);
     }else {broke=this.applyWax(anchor.ax,anchor.ay,1.35,.29);popped=this.applyMatter(anchor.ax,anchor.ay,1);}
-    if(!this.beans&&!broke&&!popped){this.audio.play('tap',this.p,.7+c.pressure*.3,x);this.haptic(this.p.kind==='slow'?10:13);}
+    if(!this.beans&&!broke&&!popped){this.audio.play('tap',this.p,.7+c.pressure*.3,x);this.haptic(Math.round(46+c.pressure*38));}
     this.wake();
   }
   move(e){
     const contact=this.mesh.contacts.get(e.pointerId);if(!contact)return;
     e.preventDefault();const {x,y}=this.point(e);
     const mx=x-contact.x,my=y-contact.y;
-    contact.x=x;contact.y=y;contact.pressure=e.pressure||.5;
+    const prevScreen={x:contact.screenX,y:contact.screenY};const raw=this.rawPoint(e);
+    contact.x=x;contact.y=y;contact.screenX=raw.x;contact.screenY=raw.y;contact.targetPressure=pointerPressure(contact,e);
     if(isJelly(this.p)&&Math.hypot(mx,my)>.032){
       const power=clamp(Math.hypot(mx,my)*5,.12,.65);this.mesh.jelly.impulse(mx*3,my*3,power);
     }
     if(this.beans){
       // Include intermediate hardware samples when available; interpolation
       // in the model handles sparsely delivered pointer events as well.
-      const events=e.getCoalescedEvents?.()||[];
-      for(const sample of [...events,e]){
+      const events=(e.getCoalescedEvents?.()||[]).filter(s=>s.timeStamp>(contact.lastBeanTime??-Infinity)&&s.timeStamp<=e.timeStamp);
+      const samples=[...events,e].sort((a,b)=>a.timeStamp-b.timeStamp);
+      // Transform changes must not create a phantom swipe while held.
+      const prior=this.secretVisual.inverse(prevScreen.x,prevScreen.y);
+      contact.beanTrace.x=prior.x;contact.beanTrace.y=prior.y;
+      for(const sample of samples){
         const pt=this.point(sample);
+        if(Math.hypot(pt.x-contact.beanTrace.x,pt.y-contact.beanTrace.y)<.003)continue;
         for(const ev of this.beans.traceTo(contact.beanTrace,pt.x,pt.y)){
           this.beanGestureTouched=true;this.beanFeedback(ev.node,ev.open);
         }
       }
+      contact.lastBeanTime=e.timeStamp;
     }else if(this.crispy){
       const now=performance.now(),distance=Math.hypot(x-contact.crispX,y-contact.crispY);
       if(distance>.07&&now-contact.crispTime>65){
@@ -284,17 +318,18 @@ class Squishy {
     if(delta>.07){const anchor=this.hit(x,y);if(anchor)this.applyMatter(anchor.ax,anchor.ay,Math.min(1,delta*3));}
     const now=performance.now();
     if(delta>.085&&now-contact.lastSound>100){
-      if(!this.beans&&!this.crispy){this.audio.play('drag',this.p,Math.min(1,delta*3),x);this.haptic(7);}contact.lastSound=now;contact.lastX=x;contact.lastY=y;
+      if(!this.beans&&!this.crispy){this.audio.play('drag',this.p,Math.min(1,delta*3),x);this.haptic(36);}contact.lastSound=now;contact.lastX=x;contact.lastY=y;
     }this.wake();
   }
   up(e,cancel=false){
-    const c=this.mesh.contacts.get(e.pointerId);if(!c)return;if(this.beans&&!cancel)this.move(e);this.mesh.release(e.pointerId,cancel);if(cancel)this.gestureCancelled=true;
+    const c=this.mesh.contacts.get(e.pointerId);if(!c)return;if(!cancel)this.audio.unlock();if(this.beans&&!cancel)this.move(e);this.beans?.releaseTrace(c.beanTrace);this.mesh.release(e.pointerId,cancel);if(cancel)this.gestureCancelled=true;
     try{if(this.canvas.hasPointerCapture(e.pointerId))this.canvas.releasePointerCapture(e.pointerId);}catch{}
-    if(!cancel){if(!this.beans&&!this.crispy){this.audio.play('release',this.p,.4+c.creep*.6,c.x);this.haptic(8);}}
-    if(!this.mesh.contacts.size){if(this.gestureCancelled||(this.beans&&!this.beanGestureTouched))this.secrets.cancel();else this.finishGesture();}this.wake();
+    if(!cancel){if(!this.beans&&!this.crispy){this.audio.play('release',this.p,.4+c.creep*.6,c.x);this.haptic(30);}}
+    if(!this.mesh.contacts.size){if(cancel||c.age>.12)this.haptics.stop();if(this.gestureCancelled||(this.beans&&!this.beanGestureTouched))this.secrets.cancel();else this.finishGesture();}this.wake();
   }
   cancelContacts(){
-    this.secrets?.cancel();
+    this.secrets?.cancel();this.haptics?.stop();
+    for(const c of this.mesh.contacts.values())this.beans?.releaseTrace(c.beanTrace);
     for(const id of this.mesh.contacts.keys()){
       try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
     }this.mesh.clearContacts();this.secrets?.cancel();
@@ -310,7 +345,7 @@ class Squishy {
     else this.sensor.suspend();
   }
   newWax(p){const m=new WaxModel(this.alpha,undefined,p.kind==='crust'?130:55);m.mode=p.kind;return m;}
-  beanFeedback(n,open=n.open){this.audio.play('pop',this.p,open?1:.58,n.x);this.haptic(open?14:7);this.updateWaxPanel();}
+  beanFeedback(n,open=n.open){this.audio.play('pop',this.p,open?1:.58,n.x);this.haptic(open?52:35);this.updateWaxPanel();}
   updateWaxPanel(){
     const m=this.beans||this.waxModel||(this.p?.kind==='bubble'?this.matter:null);if(!m)return;
     if(this.beans){
@@ -355,37 +390,34 @@ class Squishy {
   }
   showSecret(def){
     if(!this.ready||!this.secretAllowed)return;
-    this.stopSecret();
-    const texture=this.beanPainter?.canvas||this.waxPainter?.canvas||this.matterPainter?.canvas||this.currentImage;
-    this.secretVisual.start(def,texture,this.alpha);
-    this.secretToast.querySelector('.sq-secret-name').textContent=def[0];
-    this.secretToast.hidden=false;this.field.classList.add('sq-secret-active');
-    this.secretVisual.draw();
-    this.audio.secret(def[1]);this.haptic(reducedMotion.matches?18:[15,50,25,55,35,60,25]);this.wake();
+    this.secretVisual.start(def,this.alpha);
+    // Only the squishy changes. Existing surface/material state, touch
+    // handling and ASMR continue uninterrupted. Collection retains discovery.
+    this.root.querySelector('.sq-status').textContent=def[0]+'を発見しました。';
+    this.wake();
   }
   stopSecret(){
-    this.secretVisual?.clear();this.audio.stopSecretSound();
-    if(this.secretToast)this.secretToast.hidden=true;
-    this.field?.classList.remove('sq-secret-active');
+    this.secretVisual?.clear();this.canvas.style.filter='';
+    this.audio.stopSecretSound();
   }
   applyCrisp(x,y,energy){
     const impact=this.crispy?.press(x,y,energy);if(!impact)return false;
-    const pt=meshPoint(this.mesh.pos,impact.x,impact.y);
+    const pt=meshPoint(this.secretVisual.positions(this.mesh.pos),impact.x,impact.y);
     this.particles.emitCrisps(pt.x,pt.y,impact.count,impact);
-    this.audio.crunch(impact.energy,pt.x);this.haptic([6,9,5]);
+    this.audio.crunch(impact.energy,pt.x);this.haptic([22,14,18]);
     return true;
   }
   applyWax(x,y,amount,range){
     if(!this.waxModel||this.waxModel.complete)return false;
     const result=this.waxModel.damage(x,y,amount,range);
     if(result.changed){
-      for(const tile of result.peeled){const pt=meshPoint(this.mesh.pos,tile.x,tile.y);this.particles.emit(pt.x,pt.y,tile.tint);}
-      this.audio.crackle(result.cracks,result.peeled.length,this.p,x);this.haptic(this.p.kind==='crust'?[6,10,6]:result.peeled.length?20:9);
+      for(const tile of result.peeled){const pt=meshPoint(this.secretVisual.positions(this.mesh.pos),tile.x,tile.y);this.particles.emit(pt.x,pt.y,tile.tint);}
+      this.audio.crackle(result.cracks,result.peeled.length,this.p,x);this.haptic(this.p.kind==='crust'?[25,12,25]:result.peeled.length?65:42);
       this.updateWaxPanel();
     }
     return result.changed;
   }
-  haptic(ms){if(this.vibrateEnabled&&this.vibration){try{navigator.vibrate(ms);}catch{}}}
+  haptic(ms){if(this.vibrateEnabled)this.haptics.pulse(ms);}
   wake(){
     if(this.raf||this.dead||!this.visible||document.hidden||!this.ready)return;
     this.raf=requestAnimationFrame(t=>this.frame(t));
@@ -394,6 +426,20 @@ class Squishy {
     this.raf=0;if(this.dead||!this.ready||!this.visible||document.hidden)return;
     const elapsed=this.lastTime?clamp((t-this.lastTime)/1000,1/240,1/24):1/60;this.lastTime=t;
     const steps=Math.max(1,Math.ceil(elapsed/(1/120)));let more=false;
+    const secretMoving=this.secretVisual.step(elapsed);
+    // Keep a stationary finger stationary in screen space as the toy changes
+    // shape, and do not mistake the transform for a user drag.
+    for(const c of this.mesh.contacts.values()){
+      if(Number.isFinite(c.screenX)){
+        const p=this.secretVisual.inverse(c.screenX,c.screenY);
+        c.startX+=p.x-c.x;c.startY+=p.y-c.y;c.x=p.x;c.y=p.y;
+      }
+    }
+    this.canvas.style.filter=this.secretVisual.filter();
+    if(this.mesh.contacts.size&&!this.beans&&!this.crispy){
+      const strongest=[...this.mesh.contacts.values()].reduce((a,b)=>a.pressure>b.pressure?a:b);
+      if(strongest.age>.12)this.haptics.hold(strongest.pressure,strongest.creep);
+    }
     if(!this.beans)for(let i=0;i<steps;i++)more=this.mesh.step(elapsed/steps);
     const beanMoving=this.beans?.step(elapsed)||false;
     if(this.beans?.dirty&&this.beanPainter)this.renderer.setImage(this.beanPainter.render());
@@ -425,9 +471,9 @@ class Squishy {
     if(this.mesh.contacts.size){this.holdSound+=elapsed;if(this.holdSound>.28){this.holdSound=0;const c=this.mesh.contacts.values().next().value;if(c.age>.3&&!this.beans&&!this.crispy){this.audio.play('hold',this.p,.24+c.creep*.45,c.x);if(c.creep>.2)this.applyMatter(c.ax,c.ay,.22);}}}else this.holdSound=0;
     const mode={tap:'タップ',hold:'長押し',rub:'擦る・ドラッグ',pinch:'つまむ',stretch:'引き伸ばす',twist:'ひねる',multi:'マルチタッチ'}[this.mesh.gesture.mode];
     const gestureText=this.root.querySelector('.sq-gesture');const label=this.beans?'指を離さず、何度でも往復':this.mesh.contacts.size?mode:'タップ・長押し・つまむ・ひねる';if(gestureText.textContent!==label)gestureText.textContent=label;
-    const secretMoving=this.secretVisual.step(elapsed);if(secretMoving)this.secretVisual.draw();else if(!this.secretToast.hidden)this.stopSecret();
+    
     const fragments=this.particles.step(elapsed);this.particles.draw();
-    this.renderer.draw(this.mesh.pos,this.mesh.shade);
+    this.renderer.draw(this.secretVisual.positions(this.mesh.pos),this.mesh.shade);
     if(isJelly(this.p)){
       const q=this.mesh.jelly.q;
       this.oval.style.transform='translate(-50%,-50%) translate('+ (q[3]*this.cssSize*.5)+'px,'+(q[4]*this.cssSize*.5)+'px) scaleX('+(1+q[1]*.35)+')';

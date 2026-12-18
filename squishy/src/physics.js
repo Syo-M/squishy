@@ -23,7 +23,7 @@ class Mesh {
     const time=Date.now();this.history=this.history.filter(h=>time-h.time<20000);
     const memory=Math.min(.16,this.history.reduce((n,h)=>n+(.045*Math.exp(-(time-h.time)/7500))*Math.exp(-((h.x-ax)**2+(h.y-ay)**2)/.10),0));
     this.history.push({x:ax,y:ay,time});if(this.history.length>24)this.history.shift();
-    const c={ax,ay,memory,startX:x,startY:y,x,y,pressure:clamp(pressure,.05,1),age:0,level,creep,dragX:0,dragY:0};
+    const c={ax,ay,memory,startX:x,startY:y,x,y,pressure:clamp(pressure,.05,1),targetPressure:clamp(pressure,.05,1),age:0,level,creep,dragX:0,dragY:0};
     this.contacts.set(id,c);
     if(isJelly(this.p))this.jelly.impulse(-ax,-ay,.48);
     return c;
@@ -52,7 +52,7 @@ class Mesh {
     const dragEase=1-Math.exp(-dt*(p.kind==='sticky'?12:24));
     this.gesture.sample(this.contacts);
     for(const c of this.contacts.values()){
-      c.age+=dt;c.level+=(1-c.level)*pressEase;
+      c.age+=dt;c.level+=(1-c.level)*pressEase;c.pressure+=(c.targetPressure-c.pressure)*(1-Math.exp(-dt*30));
       // Viscoelastic creep: held material gradually yields, long after the initial tap.
       // The force/area increase follows time and does not depend on frame rate.
       // A short tap (< 120 ms) keeps the original shallow, narrow deformation.
@@ -84,7 +84,8 @@ class Mesh {
       const creep=clamp(c.creep,0,1)*scale;
       // A broadening Gaussian gathers a larger area around the contact.
       // Long holds increase the area up to ~3.8x (radius ~1.95x) and deepen it.
-      const sigma=p.radius*.60*(1+.95*creep)*(1+c.memory*.18);
+      const pressureFactor=.82+.36*c.pressure;
+      const sigma=p.radius*.60*(1+.95*creep)*(1+c.memory*.18)*pressureFactor;
       const coreSigma=sigma*(.59+.08*creep);
       const dragSigma=p.radius*(1+.27*creep);
       return {c,creep,sigma,
@@ -92,7 +93,7 @@ class Mesh {
         dragInv:1/(2*dragSigma*dragSigma),
         contraction:baseContraction+(1-baseContraction)*.47*creep,
         localSoft:regionHardness(p,c.ax,c.ay,this.regionMask)*(1+c.memory),
-        force:(.72+.28*c.pressure)*c.level*scale,
+        force:(.43+.86*c.pressure)*c.level*scale,
         nx:mag>.01?c.ax/mag:0,ny:mag>.01?c.ay/mag:0,
         edge:t*t*(3-2*t)};
     });
@@ -131,7 +132,7 @@ class Mesh {
         light+=(-.29*(1+.52*creep)*core + rim*(.055+.055*direction)*(1+.23*creep))*force;
       }
       // Overlapping fingers must not multiply compression indefinitely.
-      const normalization=1+Math.max(0,coverage-.95)*1.35;
+      const normalization=1+Math.max(0,coverage-(fields.length===1?1.3:.95))*1.35;
       tx/=normalization;ty/=normalization;
       const g=this.gesture;
       if(this.contacts.size>1&&['pinch','stretch','twist'].includes(g.mode)){

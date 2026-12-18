@@ -14,3 +14,7 @@ Use case: product-mockup. Asset type: transparent sprite for a playful mobile re
 Use case: product-mockup. Game sprite for a mobile digital squishy toy. One single whole Japanese ebi fry (deep-fried shrimp), plump thick golden-brown panko breadcrumb coating, naturally slightly curved long body positioned horizontally from left to right with a distinctive intact red-orange shrimp tail fanned at the right end. Viewed from nearly directly above, with slight three-quarter depth. Realistic detailed irregular crisp light golden and toasted brown panko flakes covering the entire thick shrimp body, appetizing and recognizable, convincingly tactile squeezable food replica, soft diffuse natural studio lighting, isolated single object, all of the food in frame, centered on a square canvas with generous transparent perimeter. Crisp detailed silhouette and genuinely transparent alpha background. No plate, sauce, garnish, text, face, hands, cast shadow, falling crumbs, cut surface, logos or other objects.
 
 元画像：generated_images/exec-aff7d4a8-69a5-48e3-9f9a-392bf8ef6760.png
+
+## v0.5 公開用ブランド素材
+- `seo/ogp.jpg`：画像生成。実際の axolotl.webp を参照し、同じピンクの丸いウーパーの上部を人の指で軽く押し込んで周囲が膨らむ形、柔らかいマットな素材、自然な光、暖かいアイボリー背景、右側にキャラクター、左側に余白。1200×630 JPEG に調整し、momi. のブランド文字「DIGITAL SQUISHY」「指先で、モミモミ。」を配置。
+- `seo/icons/`：サイト内の既存ウーパー画像を使用。淡いピンクベージュ背景に同じキャラクターを配置し、16/32/48px ICO、32/96/180/192/512px PNG、マスク対応の512px PNGを生成。

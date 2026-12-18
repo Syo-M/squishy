@@ -13,16 +13,13 @@ class EdamameModel{
  }
  get progress(){return this.opened/3;}
  get opened(){return this.nodes.filter(n=>n.open).length;}
- // A union of pod pocket and actual exposed bean, with a small exit margin.
- // The generous connecting strip means a finger may trace either side.
+ // An invariant target: opening/closing the animated bean never changes
+ // the hit shape. A narrow entry zone and a larger exit zone prevent chatter.
  distance(n,x,y){
-   const body=Math.hypot((x-n.x)/.191,(y-n.y)/.23);
-   const mouth=Math.hypot((x-n.x)/.185,(y-(n.seam-.035))/.16);
-   const extendsOut=n.open||n.value>.1;
-   const beanY=n.seam-.09*Math.max(n.value,n.open?1:0);
-   const bean=extendsOut?Math.hypot((x-n.x)/.19,(y-beanY)/.19):Infinity;
-   const bridge=extendsOut?Math.hypot((x-n.x)/.185,(y-(n.y+beanY)/2)/((n.y-beanY)/2+.13)):Infinity;
-   return Math.min(body,mouth,bean,bridge);
+   const body=Math.hypot((x-n.x)/.19,(y-n.y)/.23);
+   const seam=Math.hypot((x-n.x)/.185,(y-(n.seam-.055))/.20);
+   const bridge=Math.hypot((x-n.x)/.185,(y-(n.y+n.seam-.08)/2)/.28);
+   return Math.min(body,seam,bridge);
  }
  slot(x,y){
    let best=null,score=1;
@@ -30,23 +27,22 @@ class EdamameModel{
    return best;
  }
  toggle(n){n.open=!n.open;n.velocity=n.open?2.8:-3.2;this.dirty=true;return n;}
- // Per-pointer latch: holding/jitter does not chatter. Leaving and re-entering
- // any pocket toggles it again, indefinitely within the same gesture.
- createTrace(x,y){return {x,y,latch:null,direction:0,extreme:x,entry:x};}
+ createTrace(x,y){return {x,y,latch:null,direction:0,extreme:x,entry:x,travel:0};}
+ releaseTrace(trace){if(!trace)return;if(trace.latch!==null){const n=this.nodes[trace.latch];if(n.owner===trace)n.owner=null;}trace.latch=null;}
  sample(trace,x,y){
    if(trace.latch!==null){
      const held=this.nodes[trace.latch];
-     if(this.distance(held,x,y)>1.12){trace.latch=null;}
+     if(this.distance(held,x,y)>1.20){this.releaseTrace(trace);}
      else {
-       // At the end of an intentional back-and-forth stroke, allow a
-       // substantial direction reversal even before exiting the last pocket.
        const d=x-trace.entry;
-       if(!trace.direction&&Math.abs(d)>.075){trace.direction=Math.sign(d);trace.extreme=x;}
+       // Only a deliberate reversal after actual travel can toggle again.
+       // An oscillating animation or small hardware jitter cannot re-arm it.
+       if(!trace.direction&&Math.abs(d)>.09){trace.direction=Math.sign(d);trace.extreme=x;}
        if(trace.direction){
          if((x-trace.extreme)*trace.direction>0)trace.extreme=x;
-         else if((trace.extreme-x)*trace.direction>.115){
-           trace.direction=-trace.direction;trace.entry=x;trace.extreme=x;
-           return this.toggle(held);
+         else if((trace.extreme-x)*trace.direction>.155&&Math.abs(trace.extreme-trace.entry)>.09){
+           trace.direction=-trace.direction;trace.entry=trace.extreme;trace.extreme=x;
+           if(held.owner===trace)return this.toggle(held);
          }
        }
        return null;
@@ -54,9 +50,10 @@ class EdamameModel{
    }
    const n=this.slot(x,y);if(!n)return null;
    trace.latch=n.id;trace.direction=0;trace.extreme=trace.entry=x;
-   return this.toggle(n);
+   if(n.owner&&n.owner!==trace)return null;
+   n.owner=trace;return this.toggle(n);
  }
- // Interpolate sparse pointer events so very fast swipes do not jump over beans.
+ // Sparse pointer events are interpolated once. No frame-based retoggling.
  traceTo(trace,x,y){
    const sx=trace.x,sy=trace.y,steps=Math.max(1,Math.min(300,Math.ceil(Math.hypot(x-sx,y-sy)/.024)));
    const changed=[];
@@ -70,12 +67,12 @@ class EdamameModel{
  step(dt){
    let moving=false;
    for(const n of this.nodes){
-     const target=n.open?1:0,speed=reducedMotion.matches?22:34;
-     n.velocity+=((target-n.value)*speed*speed-n.velocity*speed*1.55)*dt;
-     n.value=clamp(n.value+n.velocity*dt,0,1.04);
-     if(Math.abs(target-n.value)<.003&&Math.abs(n.velocity)<.02){if(n.value!==target){n.value=target;this.dirty=true;}n.velocity=0;}
-     else moving=true;
-   }this.dirty||=moving;return moving;
+     const target=n.open?1:0,speed=reducedMotion.matches?15:22,previous=n.value;
+     n.value+=(target-n.value)*(1-Math.exp(-speed*dt));
+     if(Math.abs(target-n.value)<.002)n.value=target;
+     if(n.value!==previous)this.dirty=true;
+     if(n.value!==target)moving=true;
+   }return moving;
  }
 }
 

@@ -23,7 +23,7 @@ const markup = () => `
   <div class="sq-playfield">
     <div class="sq-oval"></div>
     <canvas class="sq-canvas" role="img" aria-label="スクイーズを指で押したり引っぱったりできます" tabindex="0"></canvas>
-    <canvas class="sq-particles" aria-hidden="true"></canvas><canvas class="sq-secret-art" aria-hidden="true"></canvas><div class="sq-secret-toast" hidden role="status"><span class="sq-secret-kicker">SECRET!</span><strong class="sq-secret-name"></strong></div>
+    <canvas class="sq-particles" aria-hidden="true"></canvas>
     <div class="sq-start" role="status">読み込み中…</div>
     <div class="sq-copy">触って、押して、引っぱって。</div>
   </div>
@@ -44,8 +44,9 @@ const markup = () => `
   <div class="sq-picks" role="group" aria-label="スクイーズを選ぶ">
     ${PRESETS.map(p=>`<button class="sq-pick" data-id="${p.id}" type="button" aria-label="${p.name}を選ぶ" aria-pressed="false"><span style="--thumb:${p.color}" class="sq-pick-img"><img alt="" src="${ASSET(p.id)}" draggable="false"></span><span>${p.short}</span></button>`).join('')}
   </div>
+  <p class="sq-feedback-status" role="status" hidden></p>
   <div class="sq-gesture" aria-live="off">タップ・長押し・つまむ・ひねる</div>
-  <div class="sq-options"><label>音量 <input class="sq-volume" aria-label="効果音の音量" type="range" min="0" max="100" value="75"></label><label><input class="sq-secrets-enabled" type="checkbox" checked> 特殊演出</label></div>
+  <div class="sq-options"><label>音量 <input class="sq-volume" aria-label="効果音の音量" type="range" min="0" max="100" value="75"></label><label><input class="sq-secrets-enabled" type="checkbox" checked> シークレット</label></div>
   <button class="sq-collection sq-action" type="button" aria-expanded="false">シークレットコレクション <span class="sq-secret-count">0 / ${PRESETS.length}</span></button>
   <div class="sq-secret-panel" hidden><div class="sq-secret-list"></div><button class="sq-action sq-secret-clear" type="button">発見記録をリセット</button></div>
   <div class="sq-foot"><span>タップ</span><span>長押し</span><span>ドラッグ</span><span>複数の指</span></div>

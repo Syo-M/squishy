@@ -1,9 +1,9 @@
 const SECRET_DEFS={
- cat:['おめざめ','eyes','#d8a884'],dog:['ぺろっとごきげん','tongue','#e8a2a3'],rabbit:['ふわふわハート','hearts','#c9a7dc'],
- panda:['ちいさなパンダ','mini','#cdcac6'],seal:['きらきら波紋','ripples','#89c8df'],axolotl:['ウーパの舞','dance','#f3aeb7'],
- 'jelly-bear':['虹色ゼリー','rainbow','#eec26d'],'jelly-axolotl':['泡のパレード','bubbles','#9ec7ea'],
- 'wax-bird':['羽ばたき','feathers','#f1bf85'],
- 'ebi-fry':['黄金のエビフライ','crispy','#f3c56e'],taiyaki:['ぴちぴちたい焼き','jump','#d9a66b'],edamame:['黄金の枝豆','beans','#a8c45c'],
+ cat:['ぺったんこねこ','eyes','#d8a884'],dog:['なが〜いわんこ','tongue','#e8a2a3'],rabbit:['のびのびうさぎ','hearts','#c9a7dc'],
+ panda:['巨大パンダ','mini','#cdcac6'],seal:['たてのびアザラシ','ripples','#89c8df'],axolotl:['ワイドウーパ','dance','#f3aeb7'],
+ 'jelly-bear':['青いゼリーくま','rainbow','#eec26d'],'jelly-axolotl':['ピンクゼリーウーパ','bubbles','#9ec7ea'],
+ 'wax-bird':['たまごことり','feathers','#f1bf85'],
+ 'ebi-fry':['くるんとエビフライ','crispy','#f3c56e'],taiyaki:['縦長たい焼き','jump','#d9a66b'],edamame:['むっちり枝豆','beans','#a8c45c'],
 };
 class SecretEngine{
  constructor({storage=null,rng=Math.random,clock=()=>Date.now(),probability=.01,cooldown=15000}={}){

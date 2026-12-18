@@ -1,0 +1,11 @@
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "momi.",
+  "description": "スマホでモミモミ。ウーパールーパーや猫、たい焼き、枝豆、エビフライなど12種類のデジタルスクイーズ。長押しやドラッグで変形させ、ぷるぷる・サクサク・パリパリの音と感触を楽しもう。",
+  "applicationCategory": "EntertainmentApplication",
+  "operatingSystem": "iOS, Android, macOS, Windows",
+  "browserRequirements": "JavaScript対応のウェブブラウザ",
+  "inLanguage": "ja",
+  "softwareVersion": "0.5.1"
+}
