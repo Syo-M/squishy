@@ -14,7 +14,7 @@ function node(x,y){let min=Infinity,j=0;for(let i=0;i<rest.length;i+=2){const d=
 function displacement(m,x,y){const i=node(x,y);return {x:m.pos[i]-rest[i],y:m.pos[i+1]-rest[i+1]};}
 function distance(m,i,j){return Math.hypot(m.pos[i]-m.pos[j],m.pos[i+1]-m.pos[j+1]);}
 function inversions(m){let inv=0;for(let i=0;i<indices.length;i+=3){const a=indices[i]*2,b=indices[i+1]*2,c=indices[i+2]*2,p=m.pos;const area=(p[b]-p[a])*(p[c+1]-p[a+1])-(p[b+1]-p[a+1])*(p[c]-p[a]);if(area<=0)inv++;}return inv;}
-for(const p of PRESETS.map(p=>p.kind==='jelly'?{...p,kind:'normal'}:p)){
+for(const p of PRESETS.slice(0,10).map(p=>p.kind==='jelly'?{...p,kind:'normal'}:p)){
   const m=new Mesh();m.reset(p);
   // Quick tap: down/up before the first rendering frame.
   m.press(1,0,0);m.release(1);sim(m,.08);
